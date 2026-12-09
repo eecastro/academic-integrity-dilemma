@@ -113,10 +113,12 @@ function handleSubmit_(b) {
     }
 
     var now = new Date();
-    ss_().getSheetByName(SHEET_SUBMISSIONS).appendRow(
-      [now, session, round, pair, username, b.choice, confidence, b.mattered, other]);
+    // Session and Username (columns 2 and 5) are written as plain text so Sheets keeps them exactly
+    // as typed: a username like 012345 keeps its leading zero instead of becoming the number 12345.
+    appendRowAsText_(SHEET_SUBMISSIONS,
+      [now, session, round, pair, username, b.choice, confidence, b.mattered, safeText_(other)], [2, 5]);
     // Reasons sheet deliberately has no username or pair, so the text cannot be linked to a student pair.
-    ss_().getSheetByName(SHEET_REASONS).appendRow([now, session, round, b.choice, reasoning]);
+    appendRowAsText_(SHEET_REASONS, [now, session, round, b.choice, safeText_(reasoning)], [2]);
 
     return { ok: true, round: round, username: username };
   } finally {
@@ -155,7 +157,7 @@ function handleSetSettings_(b) {
   if (b.accepting !== undefined) updates.accepting = b.accepting ? 'yes' : 'no';
 
   var sh = ss_().getSheetByName(SHEET_SETTINGS);
-  Object.keys(updates).forEach(function (k) { setSetting_(sh, k, updates[k]); });
+  Object.keys(updates).forEach(function (k) { setSetting_(sh, k, updates[k], k === 'session'); });
   return { ok: true };
 }
 
@@ -218,18 +220,40 @@ function getSettings_() {
   return s;
 }
 
-function setSetting_(sh, key, value) {
+function setSetting_(sh, key, value, asText) {
   var n = sh.getLastRow() - 1;
+  var row = n + 2; // a new row unless the key already exists
   if (n > 0) {
     var keys = sh.getRange(2, 1, n, 1).getValues();
     for (var i = 0; i < keys.length; i++) {
-      if (String(keys[i][0]).trim() === key) {
-        sh.getRange(i + 2, 2).setValue(value);
-        return;
-      }
+      if (String(keys[i][0]).trim() === key) { row = i + 2; break; }
     }
   }
-  sh.appendRow([key, value]);
+  if (row === n + 2) sh.getRange(row, 1).setValue(key);
+  var cell = sh.getRange(row, 2);
+  // Plain text keeps a session name such as "12/9" or "2026" from turning into a date or number.
+  if (asText) cell.setNumberFormat('@');
+  cell.setValue(value);
+}
+
+/**
+ * Appends a row, formatting the listed columns (1-based) as plain text first.
+ * Called only while the script lock is held, so two submissions can't take the same row.
+ */
+function appendRowAsText_(name, values, textCols) {
+  var sh = ss_().getSheetByName(name);
+  var row = sh.getLastRow() + 1;
+  textCols.forEach(function (c) { sh.getRange(row, c).setNumberFormat('@'); });
+  sh.getRange(row, 1, 1, values.length).setValues([values]);
+}
+
+/**
+ * Stops student text from being treated as a spreadsheet formula. Text starting with
+ * = + - or @ gets a leading apostrophe, which Sheets hides and uses to mean "store as text".
+ */
+function safeText_(s) {
+  s = String(s);
+  return /^[=+\-@]/.test(s) ? "'" + s : s;
 }
 
 function readRows_(name, width) {
