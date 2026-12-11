@@ -74,12 +74,13 @@ Round 1 (no talking):
 
 1. Students open the student page, choose their pair number, and type their school username.
 2. Each student submits. The confirmation screen repeats their username.
-3. When everyone has finished, uncheck **Accepting responses** or wait until the end.
+3. When everyone has finished, click **Close responses** at the top of the dashboard, or wait until the end.
 
 Round 2 (talking allowed):
 
-1. Set the round to 2, check **Accepting responses**, and save.
-2. Students type the **same username** as in Round 1.
+1. Click **Start Round 2** at the top of the dashboard. This sets the round to 2 and opens responses.
+2. Students don't need to reload: a student page that is still open switches to Round 2 by itself
+   within about 15 seconds, with the username from Round 1 already filled in.
 
 Extra credit:
 

@@ -4,6 +4,8 @@
   var cfg = window.DILEMMA_CONFIG;
   var $ = function (id) { return document.getElementById(id); };
   var state = null;
+  var pollTimer = null;
+  var POLL_MS = 12000;
 
   var USERNAME_RE = /^[a-z0-9._-]{3,30}$/;
 
@@ -15,6 +17,15 @@
 
   function markSubmitted(s) {
     try { localStorage.setItem(storageKey(s), '1'); } catch (e) { /* private window: ignore */ }
+  }
+
+  // Remember the username so Round 2 is prefilled with the same spelling.
+  function rememberUsername(s, name) {
+    try { localStorage.setItem('dilemma-username-' + s.session, name); } catch (e) { /* ignore */ }
+  }
+
+  function savedUsername(s) {
+    try { return localStorage.getItem('dilemma-username-' + s.session) || ''; } catch (e) { return ''; }
   }
 
   function setStatus(msg) {
@@ -46,10 +57,8 @@
       setStatus('This page is not connected to the class spreadsheet yet. Your teacher needs to add the Apps Script URL to config.js.');
       return;
     }
-    fetch(cfg.APPS_SCRIPT_URL + '?action=status', { cache: 'no-store' })
-      .then(function (r) { return r.json(); })
+    fetchStatus()
       .then(function (data) {
-        if (!data.ok) throw new Error(data.error || 'Server error.');
         state = data;
         render();
       })
@@ -58,22 +67,71 @@
       });
   }
 
+  function fetchStatus() {
+    return fetch(cfg.APPS_SCRIPT_URL + '?action=status', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data.ok) throw new Error(data.error || 'Server error.');
+        return data;
+      });
+  }
+
+  // While a student is waiting (already submitted, or responses closed),
+  // check back so the page moves to the next round on its own when the
+  // teacher opens it. No one has to reload.
+  function startPolling() {
+    if (pollTimer) return;
+    pollTimer = setInterval(function () {
+      if (document.hidden) return;
+      fetchStatus().then(function (data) {
+        var changed = data.round !== state.round || data.session !== state.session ||
+          data.accepting !== state.accepting;
+        if (!changed) return;
+        state = data;
+        render();
+      }).catch(function () { /* try again next tick */ });
+    }, POLL_MS);
+  }
+
+  function stopPolling() {
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = null;
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && pollTimer && state) {
+      fetchStatus().then(function (data) {
+        if (data.round !== state.round || data.session !== state.session ||
+          data.accepting !== state.accepting) {
+          state = data;
+          render();
+        }
+      }).catch(function () {});
+    }
+  });
+
   function render() {
     setStatus('');
+    $('done').hidden = true;
+    $('form').hidden = true;
     $('scenario').textContent = cfg.SCENARIO;
     $('round-note').textContent = cfg.ROUND_NOTES[state.round] || ('Round ' + state.round);
     $('scenario-card').hidden = false;
 
     if (cfg.SHOW_POINTS !== false) renderPoints();
 
-    if (!state.accepting) {
-      setStatus('Responses are closed right now. Ask your teacher.');
-      return;
-    }
     if (wasSubmitted(state)) {
-      showDone(null, 'You already submitted for this round on this device. If that is a mistake, ask your teacher before trying again.');
+      showDone(null, 'You already submitted for Round ' + state.round + ' on this device. ' +
+        'Keep this page open: it will switch to the next round by itself when your teacher starts it.');
+      startPolling();
       return;
     }
+    if (!state.accepting) {
+      setStatus('Responses are closed right now. Keep this page open: it will open by itself when your teacher starts the round.');
+      startPolling();
+      return;
+    }
+    stopPolling();
     buildForm();
     $('form').hidden = false;
   }
@@ -140,15 +198,23 @@
     cfg.MATTERED.forEach(function (m) {
       labelled(mattered, 'radio', 'mattered', m.key, m.label);
     });
-    mattered.addEventListener('change', function () {
-      var chosen = document.querySelector('input[name="mattered"]:checked');
-      var other = $('mattered-other');
-      other.hidden = !(chosen && chosen.value === 'other');
-      if (other.hidden) other.value = '';
-    });
 
-    $('username').value = '';
+    $('username').value = savedUsername(state);
+    $('reasoning').value = '';
+    $('mattered-other').value = '';
+    $('mattered-other').hidden = true;
+    showError('');
+    var btn = $('submit');
+    btn.disabled = false;
+    btn.textContent = 'Submit';
   }
+
+  $('mattered').addEventListener('change', function () {
+    var chosen = document.querySelector('input[name="mattered"]:checked');
+    var other = $('mattered-other');
+    other.hidden = !(chosen && chosen.value === 'other');
+    if (other.hidden) other.value = '';
+  });
 
   function checked(name) {
     var el = document.querySelector('input[name="' + name + '"]:checked');
@@ -188,7 +254,9 @@
       var strong = document.createElement('strong');
       strong.textContent = username;
       msg.appendChild(strong);
-      msg.appendChild(document.createTextNode('. In Round 2, type the same username so your points can be added together.'));
+      msg.appendChild(document.createTextNode(state.round < 2
+        ? '. Keep this page open: when your teacher starts Round 2, it will switch over by itself with your username filled in.'
+        : '. Thanks for playing.'));
     } else {
       msg.textContent = text;
     }
@@ -219,7 +287,9 @@
       .then(function (res) {
         if (!res.ok) throw new Error(res.error || 'Could not save.');
         markSubmitted(state);
+        rememberUsername(state, res.username);
         showDone(res.username, '');
+        startPolling();
       })
       .catch(function (err) {
         showError((err.message || 'Could not save.') +

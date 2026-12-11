@@ -210,6 +210,52 @@
     renderDetail();
     renderReasons();
     renderSettings();
+    renderRoundBar();
+  }
+
+  // The live round, shown at the top with one-click controls.
+  var LAST_ROUND = 2;
+
+  function renderRoundBar() {
+    var s = data.settings;
+    var n = data.submissions.filter(function (x) {
+      return x.session === s.session && x.round === s.round;
+    }).length;
+    $('round-now').textContent = 'Now: Round ' + s.round + ' — responses ' + (s.accepting ? 'open' : 'closed');
+    $('round-sub').textContent = s.session + ' · ' + n + ' response' + (n === 1 ? '' : 's') + ' this round';
+    var next = $('next-round');
+    next.hidden = s.round >= LAST_ROUND;
+    next.textContent = 'Start Round ' + (s.round + 1);
+    $('toggle-open').textContent = s.accepting ? 'Close responses' : 'Open responses';
+  }
+
+  function changeRound(updates, doing) {
+    var msg = $('round-msg');
+    var btns = [$('next-round'), $('toggle-open')];
+    btns.forEach(function (b) { b.disabled = true; });
+    msg.textContent = doing;
+    return post(Object.assign({ action: 'set_settings' }, updates)).then(function (res) {
+      if (!res.ok) throw new Error(res.error);
+      return load();
+    }).then(function () {
+      msg.textContent = 'Done. Student pages update on their own within about 15 seconds.';
+    }).catch(function (err) {
+      msg.textContent = err.message;
+    }).then(function () {
+      btns.forEach(function (b) { b.disabled = false; });
+    });
+  }
+
+  function startNextRound() {
+    var next = data.settings.round + 1;
+    if (!window.confirm('Start Round ' + next + ' for "' + data.settings.session + '"? ' +
+      'Responses will open for Round ' + next + '.')) return;
+    changeRound({ round: next, accepting: true }, 'Starting Round ' + next + '…');
+  }
+
+  function toggleOpen() {
+    var open = !data.settings.accepting;
+    changeRound({ accepting: open }, open ? 'Opening…' : 'Closing…');
   }
 
   function renderSessionSelect() {
@@ -488,6 +534,8 @@
   $('export').addEventListener('click', exportCsv);
   $('settings-form').addEventListener('submit', saveSettings);
   $('delete-round').addEventListener('click', deleteRound);
+  $('next-round').addEventListener('click', startNextRound);
+  $('toggle-open').addEventListener('click', toggleOpen);
 
   // Restore the passcode for this browser tab only.
   try {

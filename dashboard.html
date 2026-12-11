@@ -23,6 +23,18 @@
     </section>
 
     <div id="app" hidden>
+      <section class="card round-bar">
+        <div>
+          <div class="round-now" id="round-now"></div>
+          <div class="muted" id="round-sub"></div>
+        </div>
+        <div class="row">
+          <button type="button" id="next-round">Start Round 2</button>
+          <button type="button" id="toggle-open" class="secondary">Close responses</button>
+        </div>
+        <p id="round-msg" class="muted" role="status"></p>
+      </section>
+
       <section class="card controls">
         <label>Session
           <select id="session-filter"></select>

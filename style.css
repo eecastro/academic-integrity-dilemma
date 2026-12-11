@@ -150,3 +150,7 @@ blockquote {
   border-left: 3px solid var(--line);
 }
 ul.plain { padding-left: 18px; }
+
+.round-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.round-bar #round-msg { flex-basis: 100%; margin: 0; }
+.round-now { font-size: 1.25rem; font-weight: 700; }
